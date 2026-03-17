@@ -12,6 +12,7 @@ from .config import CHANNEL_NAMES, GUI_FPS
 from .correlation import CorrelationController
 from .panels import LeftPanel
 from .entropy import EntropyController 
+from .wavelet import WaveletController
 from .plot_area import PlotArea
 from .rgb import RGBController
 from .threads import DataThread
@@ -45,6 +46,7 @@ class EEGViewer(QWidget):
         self.plot_area = PlotArea(self.disp_lock, self.disp_buffers)
         self.correlation = CorrelationController(self)
         self.entropy = EntropyController(self)  
+        self.wavelet = WaveletController(self) 
         self.rgb = RGBController(self, self.panel.rgb_bar)
 
         layout = QHBoxLayout(self)
@@ -77,6 +79,9 @@ class EEGViewer(QWidget):
         p.btn_start_entropy.clicked.connect(self.start_entropy)
         p.btn_stop_entropy.clicked.connect(self.stop_entropy)
 
+        p.btn_start_wavelet.clicked.connect(self.start_wavelet)
+        p.btn_stop_wavelet.clicked.connect(self.stop_wavelet)
+
         p.btn_rgb_start.clicked.connect(self.start_rgb)
         p.btn_rgb_stop.clicked.connect(self.stop_rgb)
 
@@ -89,6 +94,7 @@ class EEGViewer(QWidget):
         self.plot_area.redraw(self.get_shown_channels())
         self._process_corr_results()
         self._process_entropy_results() 
+        self._process_wavelet_results() 
 
     def _process_entropy_results(self):
         results = self.entropy.drain_results()
@@ -109,6 +115,9 @@ class EEGViewer(QWidget):
         cond = self.correlation.check_sound_condition(last_r)
         color = "lime" if cond else "gray"
         self.panel.indicator.setStyleSheet(f"font-size:24px; color:{color};")
+
+    def _process_wavelet_results(self):
+        self.wavelet.update_plot() 
 
     # LSL
 
@@ -320,6 +329,31 @@ class EEGViewer(QWidget):
     def stop_entropy(self):
         self.entropy.stop(self.data_thread)
 
+    # Wavelet
+
+    def start_wavelet(self):
+        if not self.inlet or not self.data_thread:
+            QMessageBox.warning(self, "LSL", "Not connected!")
+            return
+
+        p = self.panel
+        scales = {
+            'max_scale': p.wavelet_max_scale.value(),
+            'num_scales': p.wavelet_num_scales.value()
+        }
+        self.wavelet.start(
+            data_thread=self.data_thread,
+            channel=p.wavelet_ch.currentText(),
+            win=p.wavelet_win.value(),
+            step=p.wavelet_step.value(),
+            wavelet_name=p.wavelet_name.currentText(),
+            scales=scales
+        )
+
+    def stop_wavelet(self):
+        self.wavelet.stop(self.data_thread)
+
+
 
     # RGB
 
@@ -340,6 +374,8 @@ class EEGViewer(QWidget):
     @override
     def closeEvent(self, event):
         self.stop_correlation()
+        self.stop_entropy()
+        self.stop_wavelet()  
         self._stop_data_thread()
         self._stop_log()
         self.stop_rgb()

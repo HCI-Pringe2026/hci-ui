@@ -44,6 +44,7 @@ class LeftPanel(QScrollArea):
         left.addWidget(self._build_channel_box())
         left.addWidget(self._build_corr_box())
         left.addWidget(self._build_entropy_box())  
+        left.addWidget(self._build_wavelet_box()) 
         left.addWidget(self._build_rgb_box())
         left.addStretch()
 
@@ -256,5 +257,51 @@ class LeftPanel(QScrollArea):
         self.btn_stop_entropy = QPushButton("Stop entropy")
         layout.addWidget(self.btn_start_entropy)
         layout.addWidget(self.btn_stop_entropy)
+
+        return box
+    
+    def _build_wavelet_box(self):
+        box = QGroupBox("Wavelet Scalogram (1 channel)")
+        layout = QVBoxLayout(box)
+
+        layout.addWidget(QLabel("Channel"))
+        self.wavelet_ch = QComboBox()
+        self.wavelet_ch.addItems(CHANNEL_NAMES)
+        layout.addWidget(self.wavelet_ch)
+
+        layout.addWidget(QLabel("Wavelet name"))
+        self.wavelet_name = QComboBox()
+        # Стандартные вейвлеты для pywt.cwt
+        self.wavelet_name.addItems(["morl", "cmor", "mexh", "gaus1", "gaus2", "gaus3", "cgaul", "shan"])
+        layout.addWidget(self.wavelet_name)
+
+        layout.addWidget(QLabel("Max scale"))
+        self.wavelet_max_scale = QSpinBox()
+        self.wavelet_max_scale.setRange(2, 256)
+        self.wavelet_max_scale.setValue(32)
+        layout.addWidget(self.wavelet_max_scale)
+
+        layout.addWidget(QLabel("Number of scales"))
+        self.wavelet_num_scales = QSpinBox()
+        self.wavelet_num_scales.setRange(2, 256)
+        self.wavelet_num_scales.setValue(32)
+        layout.addWidget(self.wavelet_num_scales)
+
+        layout.addWidget(QLabel("Window (samples)"))
+        self.wavelet_win = QSpinBox()
+        self.wavelet_win.setRange(50, 5000)
+        self.wavelet_win.setValue(500)
+        layout.addWidget(self.wavelet_win)
+
+        layout.addWidget(QLabel("Step (samples)"))
+        self.wavelet_step = QSpinBox()
+        self.wavelet_step.setRange(1, 2000)
+        self.wavelet_step.setValue(50)
+        layout.addWidget(self.wavelet_step)
+
+        self.btn_start_wavelet = QPushButton("Start wavelet")
+        self.btn_stop_wavelet = QPushButton("Stop wavelet")
+        layout.addWidget(self.btn_start_wavelet)
+        layout.addWidget(self.btn_stop_wavelet)
 
         return box

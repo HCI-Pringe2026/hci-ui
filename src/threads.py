@@ -7,6 +7,7 @@ from collections import deque
 import numpy as np
 from scipy.stats import spearmanr, pearsonr
 from sampen import sampen2
+import pywt
 
 from .config import CHANNEL_NAMES, LOG_FLUSH_N
 
@@ -33,24 +34,36 @@ class DataThread(threading.Thread):
         self.disp_buffers = disp_buffers
         self.corr_job_q = corr_job_q
         self.entropy_job_q = None
+        self.wavelet_job_q = None
         self.active_channels_getter = active_channels_getter
         self.shown_channels_getter = shown_channels_getter
 
         self.running = True
 
+        # Corr
         self.corr_active = False
         self.window_size = 500
         self.step_size = 50
         self.corr_ring = deque()
         self.samples_step = 0
-        
+
+        # ENT
         self.entropy_active = False
         self.entropy_window_size = 500
         self.entropy_step_size = 50
         self.entropy_ring = deque()
         self.entropy_samples_step = 0
-        self.entropy_ch_idx = 0        
+        self.entropy_ch_idx = 0
 
+        # Wave
+        self.wavelet_active = False
+        self.wavelet_window_size = 500
+        self.wavelet_step_size = 50
+        self.wavelet_ring = deque()
+        self.wavelet_samples_step = 0
+        self.wavelet_ch_idx = 0
+
+        # RGB
         self.rgb_active = False
         self.rgb_rings = [deque() for _ in range(6)]
         self.rgb_ch_idx = list(range(6))
@@ -82,7 +95,7 @@ class DataThread(threading.Thread):
                     if ch in disp_batch and i < len(sample):
                         disp_batch[ch].append(sample[i])
 
-                # Корреляция
+                # Corr
                 if self.corr_active:
                     self.corr_ring.append(sample)
                     self.samples_step += 1
@@ -92,7 +105,7 @@ class DataThread(threading.Thread):
                             with contextlib.suppress(queue.Full):
                                 self.corr_job_q.put_nowait((list(self.corr_ring), t))
 
-                # Энтропия
+                # ENTROPY
                 if self.entropy_active and self.entropy_job_q is not None:
                     self.entropy_ring.append(sample[self.entropy_ch_idx])
                     self.entropy_samples_step += 1
@@ -101,6 +114,16 @@ class DataThread(threading.Thread):
                         if len(self.entropy_ring) >= self.entropy_window_size:
                             with contextlib.suppress(queue.Full):
                                 self.entropy_job_q.put_nowait((list(self.entropy_ring), t))
+
+                # Wavelet
+                if self.wavelet_active and self.wavelet_job_q is not None:
+                    self.wavelet_ring.append(sample[self.wavelet_ch_idx])
+                    self.wavelet_samples_step += 1
+                    if self.wavelet_samples_step >= self.wavelet_step_size:
+                        self.wavelet_samples_step = 0
+                        if len(self.wavelet_ring) >= self.wavelet_window_size:
+                            with contextlib.suppress(queue.Full):
+                                self.wavelet_job_q.put_nowait((list(self.wavelet_ring), t))
 
                 # RGB
                 if self.rgb_active:
@@ -142,6 +165,19 @@ class DataThread(threading.Thread):
         else:
             self.entropy_job_q = None
             self.entropy_ring.clear()
+
+    def set_wavelet(self, active, window_size, step_size, ch_idx, job_q):
+        self.wavelet_active = active
+        if active:
+            self.wavelet_window_size = window_size
+            self.wavelet_step_size = step_size
+            self.wavelet_ring = deque(maxlen=window_size)
+            self.wavelet_samples_step = 0
+            self.wavelet_ch_idx = ch_idx
+            self.wavelet_job_q = job_q
+        else:
+            self.wavelet_job_q = None
+            self.wavelet_ring.clear()
 
     def set_rgb(self, active, ch_indices, window_size=500):
         self.rgb_ch_idx = ch_indices
@@ -228,23 +264,23 @@ class EntropyThread(threading.Thread):
 
             data = np.array(window, dtype=np.float64)
 
-            if self.method == 0:   
-                try:                    
+            if self.method == 0:   # Sample Entropy
+                try:
                     m = int(self.params.get('m', 2))
                     r = float(self.params.get('r', 0.2))
-                                        
+
                     if np.std(data) > 0:
                         data_norm = (data - np.mean(data)) / np.std(data)
                     else:
                         data_norm = data
-                                       
+
                     res = sampen2(data_norm, mm=m, r=r, normalize=False)
-                                        
+
                     if res and len(res) > m:
                         ent = res[m][1] if res[m][1] is not None else 0.0
                     else:
                         ent = 0.0
-                        
+
                 except Exception as e:
                     print(f"[EntropyThread] Exception: {e}")
                     ent = 0.0
@@ -258,6 +294,55 @@ class EntropyThread(threading.Thread):
 
             with contextlib.suppress(queue.Full):
                 self.result_q.put_nowait((ent, t))
+
+    def stop(self):
+        self.running = False
+
+
+class WaveletThread(threading.Thread):
+    def __init__(self, ch_idx, wavelet_name, scales, job_q, result_q,
+                 wavelet_file, wavelet_writer, lock):
+        super().__init__(daemon=True)
+        self.ch_idx = ch_idx
+        self.wavelet_name = wavelet_name
+        self.scales = scales
+        self.job_q = job_q
+        self.result_q = result_q
+        self.wavelet_file = wavelet_file
+        self.wavelet_writer = wavelet_writer
+        self.lock = lock
+        self.running = True
+
+    def run(self):
+        while self.running:
+            try:
+                window, t = self.job_q.get(timeout=0.1)
+            except queue.Empty:
+                continue
+
+            if len(window) < 2:
+                continue
+
+            data = np.array(window, dtype=np.float64)
+
+            try:
+                max_scale = self.scales.get('max_scale', 32)
+                num_scales = self.scales.get('num_scales', max_scale)
+                scales = np.linspace(1, max_scale, num_scales)
+                coeffs, freqs = pywt.cwt(data, scales, self.wavelet_name, sampling_period=1.0)
+            except Exception as e:
+                print(f"[WaveletThread] Exception: {e}")
+                coeffs = None
+
+            with self.lock:
+                if self.wavelet_writer and coeffs is not None:
+                    energy = np.mean(np.abs(coeffs))
+                    self.wavelet_writer.writerow([f"{t:.6f}", f"{energy:.6f}"])
+                    self.wavelet_file.flush()
+
+            if coeffs is not None:
+                with contextlib.suppress(queue.Full):
+                    self.result_q.put_nowait((coeffs, scales, t))
 
     def stop(self):
         self.running = False
