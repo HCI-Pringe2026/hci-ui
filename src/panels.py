@@ -43,6 +43,7 @@ class LeftPanel(QScrollArea):
 
         left.addWidget(self._build_channel_box())
         left.addWidget(self._build_corr_box())
+        left.addWidget(self._build_entropy_box())  
         left.addWidget(self._build_rgb_box())
         left.addStretch()
 
@@ -104,7 +105,7 @@ class LeftPanel(QScrollArea):
         return box
 
     def _build_corr_box(self):
-        box = QGroupBox("Spearman (2 channels, online)")
+        box = QGroupBox("Spearman / Pearson (2 channels, online)")
         cl = QVBoxLayout(box)
 
         cl.addWidget(QLabel("Channel 1"))
@@ -117,6 +118,13 @@ class LeftPanel(QScrollArea):
         self.ch2.addItems(CHANNEL_NAMES)
         self.ch2.setCurrentIndex(1)
         cl.addWidget(self.ch2)
+
+        # --- Новый выбор метода корреляции ---
+        cl.addWidget(QLabel("Correlation method"))
+        self.method_combo = QComboBox()
+        self.method_combo.addItems(["Spearman", "Pearson"])
+        cl.addWidget(self.method_combo)
+        # -------------------------------------
 
         cl.addWidget(QLabel("Window (samples)"))
         self.win = QSpinBox()
@@ -201,5 +209,52 @@ class LeftPanel(QScrollArea):
         self.rgb_bar.setFixedHeight(25)
         self.rgb_bar.setStyleSheet("background-color:black;")
         rl.addWidget(self.rgb_bar)
+
+        return box
+    
+
+    def _build_entropy_box(self):
+        box = QGroupBox("Sample Entropy (1 channel)")
+        layout = QVBoxLayout(box)
+
+        layout.addWidget(QLabel("Channel"))
+        self.entropy_ch = QComboBox()
+        self.entropy_ch.addItems(CHANNEL_NAMES)
+        layout.addWidget(self.entropy_ch)
+
+        layout.addWidget(QLabel("Method"))
+        self.entropy_method = QComboBox()
+        self.entropy_method.addItems(["Sample Entropy"])
+        layout.addWidget(self.entropy_method)
+
+        layout.addWidget(QLabel("Window (samples)"))
+        self.entropy_win = QSpinBox()
+        self.entropy_win.setRange(50, 5000)
+        self.entropy_win.setValue(500)
+        layout.addWidget(self.entropy_win)
+
+        layout.addWidget(QLabel("Step (samples)"))
+        self.entropy_step = QSpinBox()
+        self.entropy_step.setRange(1, 2000)
+        self.entropy_step.setValue(50)
+        layout.addWidget(self.entropy_step)
+        
+        layout.addWidget(QLabel("m (template length)"))
+        self.entropy_m = QSpinBox()
+        self.entropy_m.setRange(1, 10)
+        self.entropy_m.setValue(2)
+        layout.addWidget(self.entropy_m)
+
+        layout.addWidget(QLabel("r (tolerance factor)"))
+        self.entropy_r = QDoubleSpinBox()
+        self.entropy_r.setRange(0.01, 1.0)
+        self.entropy_r.setValue(0.2)
+        self.entropy_r.setSingleStep(0.05)
+        layout.addWidget(self.entropy_r)
+
+        self.btn_start_entropy = QPushButton("Start entropy")
+        self.btn_stop_entropy = QPushButton("Stop entropy")
+        layout.addWidget(self.btn_start_entropy)
+        layout.addWidget(self.btn_stop_entropy)
 
         return box

@@ -11,6 +11,7 @@ from PyQt5.QtWidgets import QHBoxLayout, QMessageBox, QWidget
 from .config import CHANNEL_NAMES, GUI_FPS
 from .correlation import CorrelationController
 from .panels import LeftPanel
+from .entropy import EntropyController 
 from .plot_area import PlotArea
 from .rgb import RGBController
 from .threads import DataThread
@@ -43,6 +44,7 @@ class EEGViewer(QWidget):
         self.panel = LeftPanel(self)
         self.plot_area = PlotArea(self.disp_lock, self.disp_buffers)
         self.correlation = CorrelationController(self)
+        self.entropy = EntropyController(self)  
         self.rgb = RGBController(self, self.panel.rgb_bar)
 
         layout = QHBoxLayout(self)
@@ -72,6 +74,9 @@ class EEGViewer(QWidget):
         p.btn_stop_corr.clicked.connect(self.stop_correlation)
         p.btn_offline.clicked.connect(self.load_offline_file)
 
+        p.btn_start_entropy.clicked.connect(self.start_entropy)
+        p.btn_stop_entropy.clicked.connect(self.stop_entropy)
+
         p.btn_rgb_start.clicked.connect(self.start_rgb)
         p.btn_rgb_stop.clicked.connect(self.stop_rgb)
 
@@ -83,6 +88,15 @@ class EEGViewer(QWidget):
     def _gui_tick(self):
         self.plot_area.redraw(self.get_shown_channels())
         self._process_corr_results()
+        self._process_entropy_results() 
+
+    def _process_entropy_results(self):
+        results = self.entropy.drain_results()
+        if not results:
+            return
+        for val, _ in results:
+            if self.entropy.entropy_window:
+                self.entropy.entropy_window.add_point(val)
 
     def _process_corr_results(self):
         results = self.correlation.drain_results()
@@ -265,6 +279,7 @@ class EEGViewer(QWidget):
             stp=p.step.value(),
             ch1=p.ch1.currentText(),
             ch2=p.ch2.currentText(),
+            method=p.method_combo.currentIndex(),  
             thr_mode=p.mode_combo.currentIndex(),
             thr_val=p.thr.value(),
             rmin=p.range_min.value(),
@@ -281,6 +296,30 @@ class EEGViewer(QWidget):
             win=self.panel.win.value(),
             stp=self.panel.step.value(),
         )
+
+    # ENTROPY
+
+    def start_entropy(self):
+        if not self.inlet or not self.data_thread:
+            QMessageBox.warning(self, "LSL", "Not connected!")
+            return
+
+        p = self.panel
+        self.entropy.start(
+            data_thread=self.data_thread,
+            channel=p.entropy_ch.currentText(),
+            win=p.entropy_win.value(),
+            step=p.entropy_step.value(),
+            method=p.entropy_method.currentIndex(),  # пока только 0
+            sample_entropy_params={
+                'm': p.entropy_m.value(),
+                'r': p.entropy_r.value()
+            }
+        )
+
+    def stop_entropy(self):
+        self.entropy.stop(self.data_thread)
+
 
     # RGB
 

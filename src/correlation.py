@@ -43,15 +43,16 @@ class CorrelationController:
         cond = abs(r) > self._snd_thr if self._snd_mode == 0 else self._snd_rmin <= r <= self._snd_rmax
         return not cond if self._snd_invert else cond
 
-    def start(self, data_thread, win, stp, ch1, ch2, thr_mode, thr_val, rmin, rmax):
+    def start(self, data_thread, win, stp, ch1, ch2, method, thr_mode, thr_val, rmin, rmax):
         i1 = CHANNEL_NAMES.index(ch1)
         i2 = CHANNEL_NAMES.index(ch2)
 
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        fname = f"logs/corr_{ch1}_{ch2}_win{win}_step{stp}_{ts}.txt"
+        method_name = "spearman" if method == 0 else "pearson"
+        fname = f"logs/corr_{ch1}_{ch2}_{method_name}_win{win}_step{stp}_{ts}.txt"
         self.corr_file = open(fname, "w", newline="", buffering=8192)
         self.corr_writer = csv.writer(self.corr_file, delimiter=" ")
-        self.corr_writer.writerow(["timestamp", f"spearman_{ch1}_{ch2}"])
+        self.corr_writer.writerow(["timestamp", f"{method_name}_{ch1}_{ch2}"])
 
         for q in (self.job_q, self.result_q):
             while not q.empty():
@@ -67,6 +68,7 @@ class CorrelationController:
         self.corr_thread = CorrThread(
             i1=i1,
             i2=i2,
+            method=method,                   
             job_q=self.job_q,
             result_q=self.result_q,
             corr_file=self.corr_file,
@@ -89,7 +91,7 @@ class CorrelationController:
 
         self.corr_window.show()
         self.corr_window.raise_()
-        print(f"Correlation started: {ch1} vs {ch2} win={win} step={stp}")
+        print(f"Correlation started: {ch1} vs {ch2} method={method_name} win={win} step={stp}")
 
     def stop(self, data_thread=None):
         self.active = False
@@ -168,7 +170,7 @@ class CorrelationController:
                         if np.all(x == x[0]) or np.all(y == y[0]):
                             rv = 0.0
                         else:
-                            rv, _ = spearmanr(x, y)
+                            rv, _ = spearmanr(x, y)  
                             if not np.isfinite(rv):
                                 rv = 0.0
                         vals.append(rv)

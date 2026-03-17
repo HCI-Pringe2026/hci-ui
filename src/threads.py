@@ -5,7 +5,8 @@ import time
 from collections import deque
 
 import numpy as np
-from scipy.stats import spearmanr
+from scipy.stats import spearmanr, pearsonr
+from sampen import sampen2
 
 from .config import CHANNEL_NAMES, LOG_FLUSH_N
 
@@ -31,6 +32,7 @@ class DataThread(threading.Thread):
         self.disp_lock = disp_lock
         self.disp_buffers = disp_buffers
         self.corr_job_q = corr_job_q
+        self.entropy_job_q = None
         self.active_channels_getter = active_channels_getter
         self.shown_channels_getter = shown_channels_getter
 
@@ -41,6 +43,13 @@ class DataThread(threading.Thread):
         self.step_size = 50
         self.corr_ring = deque()
         self.samples_step = 0
+        
+        self.entropy_active = False
+        self.entropy_window_size = 500
+        self.entropy_step_size = 50
+        self.entropy_ring = deque()
+        self.entropy_samples_step = 0
+        self.entropy_ch_idx = 0        
 
         self.rgb_active = False
         self.rgb_rings = [deque() for _ in range(6)]
@@ -73,6 +82,7 @@ class DataThread(threading.Thread):
                     if ch in disp_batch and i < len(sample):
                         disp_batch[ch].append(sample[i])
 
+                # Корреляция
                 if self.corr_active:
                     self.corr_ring.append(sample)
                     self.samples_step += 1
@@ -82,6 +92,17 @@ class DataThread(threading.Thread):
                             with contextlib.suppress(queue.Full):
                                 self.corr_job_q.put_nowait((list(self.corr_ring), t))
 
+                # Энтропия
+                if self.entropy_active and self.entropy_job_q is not None:
+                    self.entropy_ring.append(sample[self.entropy_ch_idx])
+                    self.entropy_samples_step += 1
+                    if self.entropy_samples_step >= self.entropy_step_size:
+                        self.entropy_samples_step = 0
+                        if len(self.entropy_ring) >= self.entropy_window_size:
+                            with contextlib.suppress(queue.Full):
+                                self.entropy_job_q.put_nowait((list(self.entropy_ring), t))
+
+                # RGB
                 if self.rgb_active:
                     for k, ci in enumerate(self.rgb_ch_idx):
                         if ci < len(sample):
@@ -109,6 +130,19 @@ class DataThread(threading.Thread):
         self.samples_step = 0
         self.corr_active = active
 
+    def set_entropy(self, active, window_size, step_size, ch_idx, job_q):
+        self.entropy_active = active
+        if active:
+            self.entropy_window_size = window_size
+            self.entropy_step_size = step_size
+            self.entropy_ring = deque(maxlen=window_size)
+            self.entropy_samples_step = 0
+            self.entropy_ch_idx = ch_idx
+            self.entropy_job_q = job_q
+        else:
+            self.entropy_job_q = None
+            self.entropy_ring.clear()
+
     def set_rgb(self, active, ch_indices, window_size=500):
         self.rgb_ch_idx = ch_indices
         self.rgb_rings = [deque(maxlen=window_size) for _ in range(6)]
@@ -116,10 +150,11 @@ class DataThread(threading.Thread):
 
 
 class CorrThread(threading.Thread):
-    def __init__(self, i1, i2, job_q, result_q, corr_file, corr_writer, lock, sound_callback=None):
+    def __init__(self, i1, i2, method, job_q, result_q, corr_file, corr_writer, lock, sound_callback=None):
         super().__init__(daemon=True)
         self.i1 = i1
         self.i2 = i2
+        self.method = method          # 0 = Spearman, 1 = Pearson
         self.job_q = job_q
         self.result_q = result_q
         self.corr_file = corr_file
@@ -148,7 +183,10 @@ class CorrThread(threading.Thread):
             if np.all(x == x[0]) or np.all(y == y[0]):
                 r = 0.0
             else:
-                r, _ = spearmanr(x, y)
+                if self.method == 0:
+                    r, _ = spearmanr(x, y)
+                else:
+                    r, _ = pearsonr(x, y)
                 if not np.isfinite(r):
                     r = 0.0
 
@@ -159,6 +197,67 @@ class CorrThread(threading.Thread):
 
             with contextlib.suppress(queue.Full):
                 self.result_q.put_nowait((r, t))
+
+    def stop(self):
+        self.running = False
+
+
+class EntropyThread(threading.Thread):
+    def __init__(self, ch_idx, method, sample_entropy_params, job_q, result_q,
+                 entropy_file, entropy_writer, lock):
+        super().__init__(daemon=True)
+        self.ch_idx = ch_idx
+        self.method = method
+        self.params = sample_entropy_params
+        self.job_q = job_q
+        self.result_q = result_q
+        self.entropy_file = entropy_file
+        self.entropy_writer = entropy_writer
+        self.lock = lock
+        self.running = True
+
+    def run(self):
+        while self.running:
+            try:
+                window, t = self.job_q.get(timeout=0.1)
+            except queue.Empty:
+                continue
+
+            if len(window) < 2:
+                continue
+
+            data = np.array(window, dtype=np.float64)
+
+            if self.method == 0:   
+                try:                    
+                    m = int(self.params.get('m', 2))
+                    r = float(self.params.get('r', 0.2))
+                                        
+                    if np.std(data) > 0:
+                        data_norm = (data - np.mean(data)) / np.std(data)
+                    else:
+                        data_norm = data
+                                       
+                    res = sampen2(data_norm, mm=m, r=r, normalize=False)
+                                        
+                    if res and len(res) > m:
+                        ent = res[m][1] if res[m][1] is not None else 0.0
+                    else:
+                        ent = 0.0
+                        
+                except Exception as e:
+                    print(f"[EntropyThread] Exception: {e}")
+                    ent = 0.0
+            else:
+                ent = 0.0
+
+            with self.lock:
+                if self.entropy_writer:
+                    self.entropy_writer.writerow([f"{t:.6f}", f"{ent:.6f}"])
+                    self.entropy_file.flush()
+
+            with contextlib.suppress(queue.Full):
+                self.result_q.put_nowait((ent, t))
 
     def stop(self):
         self.running = False

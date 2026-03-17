@@ -15,6 +15,7 @@ pyqt5-qt5 = "5.15.2"
 pyqt5 = "^5.15.11"
 pyqtgraph = "^0.14.0"
 scipy-stubs = "^1.17.1.1"
+sampen = "^0.0.20"
 
 
 [build-system]
