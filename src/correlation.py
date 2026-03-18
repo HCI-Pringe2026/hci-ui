@@ -68,7 +68,7 @@ class CorrelationController:
         self.corr_thread = CorrThread(
             i1=i1,
             i2=i2,
-            method=method,                   
+            method=method,
             job_q=self.job_q,
             result_q=self.result_q,
             corr_file=self.corr_file,
@@ -170,7 +170,7 @@ class CorrelationController:
                         if np.all(x == x[0]) or np.all(y == y[0]):
                             rv = 0.0
                         else:
-                            rv, _ = spearmanr(x, y)  
+                            rv, _ = spearmanr(x, y)
                             if not np.isfinite(rv):
                                 rv = 0.0
                         vals.append(rv)

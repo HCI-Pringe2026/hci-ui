@@ -10,12 +10,12 @@ from PyQt5.QtWidgets import QHBoxLayout, QMessageBox, QWidget
 
 from .config import CHANNEL_NAMES, GUI_FPS
 from .correlation import CorrelationController
+from .entropy import EntropyController
 from .panels import LeftPanel
-from .entropy import EntropyController 
-from .wavelet import WaveletController
 from .plot_area import PlotArea
 from .rgb import RGBController
 from .threads import DataThread
+from .wavelet import WaveletController
 
 
 class EEGViewer(QWidget):
@@ -45,8 +45,8 @@ class EEGViewer(QWidget):
         self.panel = LeftPanel(self)
         self.plot_area = PlotArea(self.disp_lock, self.disp_buffers)
         self.correlation = CorrelationController(self)
-        self.entropy = EntropyController(self)  
-        self.wavelet = WaveletController(self) 
+        self.entropy = EntropyController(self)
+        self.wavelet = WaveletController(self)
         self.rgb = RGBController(self, self.panel.rgb_bar)
 
         layout = QHBoxLayout(self)
@@ -93,8 +93,8 @@ class EEGViewer(QWidget):
     def _gui_tick(self):
         self.plot_area.redraw(self.get_shown_channels())
         self._process_corr_results()
-        self._process_entropy_results() 
-        self._process_wavelet_results() 
+        self._process_entropy_results()
+        self._process_wavelet_results()
 
     def _process_entropy_results(self):
         results = self.entropy.drain_results()
@@ -117,7 +117,7 @@ class EEGViewer(QWidget):
         self.panel.indicator.setStyleSheet(f"font-size:24px; color:{color};")
 
     def _process_wavelet_results(self):
-        self.wavelet.update_plot() 
+        self.wavelet.update_plot()
 
     # LSL
 
@@ -203,7 +203,7 @@ class EEGViewer(QWidget):
         self.log_filename = f"logs/log_{ts}.txt"
         self.log_file = open(self.log_filename, "w", newline="", buffering=65536)
         self.log_writer = csv.writer(self.log_file, delimiter=" ")
-        self.log_writer.writerow(["timestamp", *self.get_active_channels()])
+        self.log_writer.writerow([*self.get_active_channels()])
         print("Log started:", self.log_filename)
 
     def _stop_log(self):
@@ -288,7 +288,7 @@ class EEGViewer(QWidget):
             stp=p.step.value(),
             ch1=p.ch1.currentText(),
             ch2=p.ch2.currentText(),
-            method=p.method_combo.currentIndex(),  
+            method=p.method_combo.currentIndex(),
             thr_mode=p.mode_combo.currentIndex(),
             thr_val=p.thr.value(),
             rmin=p.range_min.value(),
@@ -320,10 +320,7 @@ class EEGViewer(QWidget):
             win=p.entropy_win.value(),
             step=p.entropy_step.value(),
             method=p.entropy_method.currentIndex(),  # пока только 0
-            sample_entropy_params={
-                'm': p.entropy_m.value(),
-                'r': p.entropy_r.value()
-            }
+            sample_entropy_params={"m": p.entropy_m.value(), "r": p.entropy_r.value()},
         )
 
     def stop_entropy(self):
@@ -337,23 +334,18 @@ class EEGViewer(QWidget):
             return
 
         p = self.panel
-        scales = {
-            'max_scale': p.wavelet_max_scale.value(),
-            'num_scales': p.wavelet_num_scales.value()
-        }
+        scales = {"max_scale": p.wavelet_max_scale.value(), "num_scales": p.wavelet_num_scales.value()}
         self.wavelet.start(
             data_thread=self.data_thread,
             channel=p.wavelet_ch.currentText(),
             win=p.wavelet_win.value(),
             step=p.wavelet_step.value(),
             wavelet_name=p.wavelet_name.currentText(),
-            scales=scales
+            scales=scales,
         )
 
     def stop_wavelet(self):
         self.wavelet.stop(self.data_thread)
-
-
 
     # RGB
 
@@ -375,7 +367,7 @@ class EEGViewer(QWidget):
     def closeEvent(self, event):
         self.stop_correlation()
         self.stop_entropy()
-        self.stop_wavelet()  
+        self.stop_wavelet()
         self._stop_data_thread()
         self._stop_log()
         self.stop_rgb()

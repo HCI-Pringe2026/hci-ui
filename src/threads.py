@@ -5,9 +5,9 @@ import time
 from collections import deque
 
 import numpy as np
-from scipy.stats import spearmanr, pearsonr
-from sampen import sampen2
 import pywt
+from sampen import sampen2
+from scipy.stats import pearsonr, spearmanr
 
 from .config import CHANNEL_NAMES, LOG_FLUSH_N
 
@@ -86,7 +86,7 @@ class DataThread(threading.Thread):
             for sample, ts in zip(chunk, timestamps):
                 t = ts if ts else time.time()
 
-                row = [f"{t:.6f}"]
+                row = []
                 for i in active_indices:
                     row.append(f"{sample[i]:.4f}" if i < len(sample) else "0.0000")
                 rows.append(row)
@@ -190,7 +190,7 @@ class CorrThread(threading.Thread):
         super().__init__(daemon=True)
         self.i1 = i1
         self.i2 = i2
-        self.method = method          # 0 = Spearman, 1 = Pearson
+        self.method = method  # 0 = Spearman, 1 = Pearson
         self.job_q = job_q
         self.result_q = result_q
         self.corr_file = corr_file
@@ -239,8 +239,7 @@ class CorrThread(threading.Thread):
 
 
 class EntropyThread(threading.Thread):
-    def __init__(self, ch_idx, method, sample_entropy_params, job_q, result_q,
-                 entropy_file, entropy_writer, lock):
+    def __init__(self, ch_idx, method, sample_entropy_params, job_q, result_q, entropy_file, entropy_writer, lock):
         super().__init__(daemon=True)
         self.ch_idx = ch_idx
         self.method = method
@@ -264,11 +263,12 @@ class EntropyThread(threading.Thread):
 
             data = np.array(window, dtype=np.float64)
 
-            if self.method == 0:   # Sample Entropy
+            if self.method == 0:  # Sample Entropy
                 try:
-                    m = int(self.params.get('m', 2))
-                    r = float(self.params.get('r', 0.2))
+                    m = int(self.params.get("m", 2))
+                    r = float(self.params.get("r", 0.2))
 
+                    # ruff: disable[SIM108]
                     if np.std(data) > 0:
                         data_norm = (data - np.mean(data)) / np.std(data)
                     else:
@@ -280,6 +280,7 @@ class EntropyThread(threading.Thread):
                         ent = res[m][1] if res[m][1] is not None else 0.0
                     else:
                         ent = 0.0
+                    # ruff: enable[SIM108]
 
                 except Exception as e:
                     print(f"[EntropyThread] Exception: {e}")
@@ -300,8 +301,7 @@ class EntropyThread(threading.Thread):
 
 
 class WaveletThread(threading.Thread):
-    def __init__(self, ch_idx, wavelet_name, scales, job_q, result_q,
-                 wavelet_file, wavelet_writer, lock):
+    def __init__(self, ch_idx, wavelet_name, scales, job_q, result_q, wavelet_file, wavelet_writer, lock):
         super().__init__(daemon=True)
         self.ch_idx = ch_idx
         self.wavelet_name = wavelet_name
@@ -326,13 +326,14 @@ class WaveletThread(threading.Thread):
             data = np.array(window, dtype=np.float64)
 
             try:
-                max_scale = self.scales.get('max_scale', 32)
-                num_scales = self.scales.get('num_scales', max_scale)
+                max_scale = self.scales.get("max_scale", 32)
+                num_scales = self.scales.get("num_scales", max_scale)
                 scales = np.linspace(1, max_scale, num_scales)
-                coeffs, freqs = pywt.cwt(data, scales, self.wavelet_name, sampling_period=1.0)
+                coeffs, _freqs = pywt.cwt(data, scales, self.wavelet_name, sampling_period=1.0)
             except Exception as e:
                 print(f"[WaveletThread] Exception: {e}")
                 coeffs = None
+                scales = None
 
             with self.lock:
                 if self.wavelet_writer and coeffs is not None:
