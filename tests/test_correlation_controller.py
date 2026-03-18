@@ -107,6 +107,42 @@ class TestCorrThread:
         assert -1.0 <= r <= 1.0
         assert ts == pytest.approx(123.456)
 
+    def test_pearson_computes_and_posts_result(self, ctrl, tmp_path):  # noqa: ARG002
+        import csv
+
+        from src.threads import CorrThread
+
+        out = tmp_path / "corr_pearson.txt"
+        f = open(out, "w", newline="")
+        writer = csv.writer(f, delimiter=" ")
+
+        n = 50
+        data = [list(range(17)) for _ in range(n)]
+
+        job_q = queue.Queue()
+        result_q = queue.Queue()
+        lock = threading.Lock()
+
+        t = CorrThread(
+            i1=0,
+            i2=1,
+            method=1,  # Pearson
+            job_q=job_q,
+            result_q=result_q,
+            corr_file=f,
+            corr_writer=writer,
+            lock=lock,
+        )
+        t.start()
+        job_q.put((data, 456.789))
+        r, ts = result_q.get(timeout=2.0)
+        t.stop()
+        t.join(timeout=1.0)
+        f.close()
+
+        assert -1.0 <= r <= 1.0
+        assert ts == pytest.approx(456.789)
+
     def test_constant_signal_gives_zero(self, ctrl, tmp_path):  # noqa: ARG002
         import csv
 
