@@ -43,8 +43,8 @@ class LeftPanel(QScrollArea):
 
         left.addWidget(self._build_channel_box())
         left.addWidget(self._build_corr_box())
-        left.addWidget(self._build_entropy_box())  
-        left.addWidget(self._build_wavelet_box()) 
+        left.addWidget(self._build_entropy_box())
+        left.addWidget(self._build_wavelet_box())
         left.addWidget(self._build_rgb_box())
         left.addStretch()
 
@@ -212,7 +212,6 @@ class LeftPanel(QScrollArea):
         rl.addWidget(self.rgb_bar)
 
         return box
-    
 
     def _build_entropy_box(self):
         box = QGroupBox("Sample Entropy (1 channel)")
@@ -239,7 +238,7 @@ class LeftPanel(QScrollArea):
         self.entropy_step.setRange(1, 2000)
         self.entropy_step.setValue(50)
         layout.addWidget(self.entropy_step)
-        
+
         layout.addWidget(QLabel("m (template length)"))
         self.entropy_m = QSpinBox()
         self.entropy_m.setRange(1, 10)
@@ -259,7 +258,7 @@ class LeftPanel(QScrollArea):
         layout.addWidget(self.btn_stop_entropy)
 
         return box
-    
+
     def _build_wavelet_box(self):
         box = QGroupBox("Wavelet Scalogram (1 channel)")
         layout = QVBoxLayout(box)

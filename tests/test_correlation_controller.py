@@ -90,6 +90,7 @@ class TestCorrThread:
         t = CorrThread(
             i1=0,
             i2=1,
+            method=0,
             job_q=job_q,
             result_q=result_q,
             corr_file=f,
@@ -125,6 +126,7 @@ class TestCorrThread:
         t = CorrThread(
             i1=0,
             i2=1,
+            method=0,
             job_q=job_q,
             result_q=result_q,
             corr_file=f,

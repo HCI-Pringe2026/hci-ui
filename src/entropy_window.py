@@ -1,6 +1,5 @@
 import numpy as np
 import pyqtgraph as pg
-from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QVBoxLayout, QWidget
 
 
@@ -16,7 +15,7 @@ class EntropyWindow(QWidget):
         self.plot = pg.PlotWidget()
         self.plot.showGrid(x=True, y=True)
         self.plot.setLabel("left", "Entropy")
-        self.plot.setLabel("bottom", "Window #")
+        self.plot.setLabel("bottom", "")
         self.plot.setMouseEnabled(x=False, y=False)
         self.plot.hideButtons()
         self.curve = self.plot.plot(pen=pg.mkPen("c", width=2))

@@ -3,7 +3,6 @@ import queue
 import threading
 from datetime import datetime
 
-import numpy as np
 from PyQt5.QtWidgets import QMessageBox, QWidget
 
 from .config import CHANNEL_NAMES
@@ -64,7 +63,7 @@ class EntropyController:
 
         data_thread.set_entropy(True, win, step, ch_idx, self.job_q)
         self.active = True
-        
+
         if self.entropy_window is None:
             self.entropy_window = EntropyWindow()
         self.entropy_window.setWindowTitle(f"Entropy: {channel} ({method_name})")

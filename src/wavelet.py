@@ -3,7 +3,6 @@ import queue
 import threading
 from datetime import datetime
 
-import numpy as np
 from PyQt5.QtWidgets import QMessageBox, QWidget
 
 from .config import CHANNEL_NAMES
@@ -15,7 +14,7 @@ class WaveletController:
     def __init__(self, parent: QWidget):
         self.parent = parent
 
-        self.job_q: queue.Queue = queue.Queue(maxsize=2)  
+        self.job_q: queue.Queue = queue.Queue(maxsize=2)
         self.result_q: queue.Queue = queue.Queue()
         self.lock = threading.Lock()
 
@@ -36,7 +35,7 @@ class WaveletController:
         fname = f"logs/wavelet_{channel}_{wavelet_name}_win{win}_step{step}_{ts}.txt"
         self.wavelet_file = open(fname, "w", newline="", buffering=8192)
         self.wavelet_writer = csv.writer(self.wavelet_file, delimiter=" ")
-        self.wavelet_writer.writerow(["timestamp", "energy"]) 
+        self.wavelet_writer.writerow(["timestamp", "energy"])
 
         for q in (self.job_q, self.result_q):
             while not q.empty():
@@ -67,7 +66,7 @@ class WaveletController:
         if self.wavelet_window is None:
             self.wavelet_window = WaveletWindow()
         self.wavelet_window.setWindowTitle(f"Wavelet: {channel} ({wavelet_name})")
-        self.wavelet_window.reset()        
+        self.wavelet_window.reset()
         self.wavelet_window.show()
         self.wavelet_window.raise_()
         print(f"Wavelet started: {channel} wavelet={wavelet_name} win={win} step={step} scales={scales}")
@@ -107,6 +106,6 @@ class WaveletController:
     def update_plot(self):
         if self.wavelet_window and self.active:
             results = self.drain_results()
-            if results:                
-                coeffs, scales, t = results[-1]
-                self.wavelet_window.update_scalogram(coeffs, scales, t)
+            if results:
+                coeffs, scales, _ = results[-1]
+                self.wavelet_window.update_scalogram(coeffs, scales)

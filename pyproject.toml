@@ -65,6 +65,7 @@ select = [
 ignore = [
     "PIE796",
     "B028",
+    "RUF001",
     "RUF002",
     "RUF018",
     "N818",
