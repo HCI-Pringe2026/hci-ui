@@ -36,3 +36,9 @@ repos:
         pass_filenames: false
         entry: poetry run ruff check --fix .
         language: python
+
+      - id: pytest
+        name: pytest
+        pass_filenames: false
+        entry: poetry run pytest tests
+        language: python
