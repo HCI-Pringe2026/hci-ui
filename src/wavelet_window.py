@@ -1,6 +1,10 @@
+import logging
+
 import numpy as np
 import pyqtgraph as pg
 from PyQt5.QtWidgets import QVBoxLayout, QWidget
+
+logger = logging.getLogger(__name__)
 
 
 class WaveletWindow(QWidget):
@@ -11,75 +15,77 @@ class WaveletWindow(QWidget):
 
         layout = QVBoxLayout(self)
 
-        # Создаем виджет для изображения
         self.plot = pg.PlotWidget()
         self.plot.setLabel("left", "Scale")
         self.plot.setLabel("bottom", "Time (samples)")
         self.plot.setMouseEnabled(x=False, y=False)
         self.plot.hideButtons()
 
-        # Создаем ImageItem для скалограммы
         self.img = pg.ImageItem()
         self.plot.addItem(self.img)
 
-        # Добавляем colorbar
-        self.colorbar = pg.ColorBarItem(values=(0, 1), colorMap=pg.colormap.get("viridis"), orientation="right")
+        # ColorBarItem with auto-adjusting levels (non-normalised range)
+        self.colorbar = pg.ColorBarItem(
+            values=(0, 1),
+            colorMap=pg.colormap.get("viridis"),
+            orientation="right",
+        )
         self.colorbar.setImageItem(self.img)
 
         layout.addWidget(self.plot)
 
-        # Текущее состояние
         self.current_coeffs = None
         self.current_scales = None
         self.scale_indices = None
         self.cmap = pg.colormap.get("viridis")
 
     def set_scales(self, scales):
-        """Сохраняет информацию о масштабах для правильного отображения"""
         self.current_scales = scales
         self.scale_indices = np.arange(len(scales))
 
     def update_scalogram(self, coeffs, scales):
-        """Обновляет скалограмму новыми коэффициентами"""
+        """Update the scalogram with raw (non-normalised) wavelet amplitudes."""
         if coeffs is None or len(coeffs) == 0:
             return
 
         self.current_coeffs = coeffs
         self.current_scales = scales
 
-        # Берем амплитуды (модуль коэффициентов)
-        scalogram = np.abs(coeffs)
+        # Absolute value of CWT coefficients - NOT normalised
+        scalogram = np.abs(coeffs)  # shape: (n_scales, n_time)
 
-        # Нормализуем для лучшего отображения
-        if scalogram.max() > 0:
-            scalogram = scalogram / scalogram.max()
+        # Log the raw coefficient matrix
+        logger.debug(
+            "Wavelet coefficient matrix shape=%s  min=%.4f  max=%.4f  mean=%.4f",
+            scalogram.shape,
+            float(scalogram.min()),
+            float(scalogram.max()),
+            float(scalogram.mean()),
+        )
+        logger.debug("Wavelet coefficients (raw):\n%s", np.array2string(scalogram, precision=4, suppress_small=True))
 
-        # Транспонируем для правильной ориентации (время по X, масштаб по Y)
-        scalogram = scalogram.T
+        # Transpose so that X=time, Y=scale
+        scalogram_T = scalogram.T  # shape: (n_time, n_scales)
 
-        # Обновляем изображение
-        self.img.setImage(scalogram)
+        self.img.setImage(scalogram_T)
 
-        # Настраиваем оси
-        n_scales, n_time = scalogram.shape
+        n_time, n_scales = scalogram_T.shape
         self.img.setRect(0, 0, n_time, n_scales)
 
-        # Обновляем цветовую шкалу
-        self.colorbar.setLevels((scalogram.min(), scalogram.max()))
+        # Set colorbar to actual data range (no normalisation)
+        vmin = float(scalogram_T.min())
+        vmax = float(scalogram_T.max()) if scalogram_T.max() > 0 else 1.0
+        self.colorbar.setLevels((vmin, vmax))
 
-        # Устанавливаем подписи для оси Y (масштабы)
-        if n_scales > 0 and self.scale_indices is not None:
-            # Показываем только некоторые метки для масштабов
+        # Y-axis tick labels (scale values)
+        if n_scales > 0:
             tick_indices = np.linspace(0, n_scales - 1, min(5, n_scales), dtype=int)
-            tick_scales = [f"{scales[i]:.1f}" for i in tick_indices]
-            ticks = [(i, s) for i, s in zip(tick_indices, tick_scales)]
-            axis = self.plot.getAxis("left")
-            axis.setTicks([ticks])
+            tick_labels = [f"{scales[i]:.1f}" for i in tick_indices]
+            ticks = list(zip(tick_indices.tolist(), tick_labels))
+            self.plot.getAxis("left").setTicks([ticks])
 
-        # Автоматически подбираем диапазон
         self.plot.autoRange()
 
     def reset(self):
-        """Сбрасывает скалограмму"""
         self.img.clear()
         self.current_coeffs = None

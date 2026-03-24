@@ -1,4 +1,5 @@
 import contextlib
+import logging
 import queue
 import threading
 import time
@@ -10,6 +11,8 @@ from sampen import sampen2
 from scipy.stats import pearsonr, spearmanr
 
 from .config import CHANNEL_NAMES, LOG_FLUSH_N
+
+logger = logging.getLogger(__name__)
 
 
 class DataThread(threading.Thread):
@@ -67,6 +70,14 @@ class DataThread(threading.Thread):
         self.rgb_active = False
         self.rgb_rings = [deque() for _ in range(6)]
         self.rgb_ch_idx = list(range(6))
+
+        # CCA
+        self.cca_active = False
+        self.cca_window_size = 500
+        self.cca_step_size = 50
+        self.cca_ring: deque = deque()
+        self.cca_samples_step = 0
+        self.cca_job_q: queue.Queue | None = None
 
         self._flush_cnt = 0
 
@@ -131,6 +142,16 @@ class DataThread(threading.Thread):
                         if ci < len(sample):
                             self.rgb_rings[k].append(sample[ci])
 
+                # CCA
+                if self.cca_active and self.cca_job_q is not None:
+                    self.cca_ring.append(sample)
+                    self.cca_samples_step += 1
+                    if self.cca_samples_step >= self.cca_step_size:
+                        self.cca_samples_step = 0
+                        if len(self.cca_ring) >= self.cca_window_size:
+                            with contextlib.suppress(queue.Full):
+                                self.cca_job_q.put_nowait((list(self.cca_ring), t))
+
             for row in rows:
                 self.log_writer.writerow(row)
             self._flush_cnt += len(rows)
@@ -183,6 +204,18 @@ class DataThread(threading.Thread):
         self.rgb_ch_idx = ch_indices
         self.rgb_rings = [deque(maxlen=window_size) for _ in range(6)]
         self.rgb_active = active
+
+    def set_cca(self, active: bool, window_size: int = 500, step_size: int = 50, job_q: queue.Queue | None = None):
+        self.cca_active = active
+        if active:
+            self.cca_window_size = window_size
+            self.cca_step_size = step_size
+            self.cca_ring = deque(maxlen=window_size)
+            self.cca_samples_step = 0
+            self.cca_job_q = job_q
+        else:
+            self.cca_job_q = None
+            self.cca_ring.clear()
 
 
 class CorrThread(threading.Thread):
@@ -340,10 +373,138 @@ class WaveletThread(threading.Thread):
                     energy = np.mean(np.abs(coeffs))
                     self.wavelet_writer.writerow([f"{t:.6f}", f"{energy:.6f}"])
                     self.wavelet_file.flush()
+                    logger.debug("[WaveletThread] coeffs shape=%s  energy=%.4f", coeffs.shape, energy)
+                    logger.debug(
+                        "[WaveletThread] coefficient matrix:\n%s",
+                        np.array2string(np.abs(coeffs), precision=4, suppress_small=True),
+                    )
 
             if coeffs is not None:
                 with contextlib.suppress(queue.Full):
                     self.result_q.put_nowait((coeffs, scales, t))
+
+    def stop(self):
+        self.running = False
+
+
+def compute_cca(X: np.ndarray, Y: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Compute Canonical Correlation Analysis between two multi-variate signals.
+
+    Parameters
+    ----------
+    X : ndarray of shape (n_samples, p)
+        First set of variables.
+    Y : ndarray of shape (n_samples, q)
+        Second set of variables.
+
+    Returns
+    -------
+    correlations : ndarray of shape (min(p, q),)
+        Canonical correlations, sorted descending.
+    A : ndarray of shape (p, min(p, q))
+        Canonical weights for X.
+    B : ndarray of shape (q, min(p, q))
+        Canonical weights for Y.
+
+    Raises
+    ------
+    ValueError
+        If inputs are not 2-D, have fewer samples than variables, or have
+        fewer than 2 samples.
+    """
+    if X.ndim != 2 or Y.ndim != 2:
+        raise ValueError("X and Y must be 2-D arrays.")
+    n, p = X.shape
+    _, q = Y.shape
+    if n != Y.shape[0]:
+        raise ValueError("X and Y must have the same number of rows.")
+    if n < 2:
+        raise ValueError("Need at least 2 samples.")
+    if n < p or n < q:
+        raise ValueError("Number of samples must be >= number of variables.")
+
+    # Centre each variable
+    X = X - X.mean(axis=0)
+    Y = Y - Y.mean(axis=0)
+
+    # QR decompositions for numerical stability
+    Qx, Rx = np.linalg.qr(X, mode="reduced")
+    Qy, Ry = np.linalg.qr(Y, mode="reduced")
+
+    # SVD of the cross-covariance of the Q factors
+    U, s, Vt = np.linalg.svd(Qx.T @ Qy, full_matrices=False)
+
+    # Clip to valid correlation range
+    s = np.clip(s, 0.0, 1.0)
+
+    k = min(p, q)
+    correlations = s[:k]
+
+    # Back-transform weights
+    A = np.linalg.solve(Rx, U[:, :k])
+    B = np.linalg.solve(Ry, Vt[:k, :].T)
+
+    return correlations, A, B
+
+
+class CCAThread(threading.Thread):
+    """Background thread that computes CCA between two channel groups.
+
+    Each job is a tuple ``(window, timestamp)`` where *window* is a list of
+    samples (each sample is a list/array with at least ``max(ch_x + ch_y) + 1``
+    elements).
+
+    Results posted to *result_q* are tuples
+    ``(correlations, A, B, timestamp)``.
+    """
+
+    def __init__(
+        self,
+        ch_x: list[int],
+        ch_y: list[int],
+        job_q: queue.Queue,
+        result_q: queue.Queue,
+        cca_file,
+        cca_writer,
+        lock: threading.Lock,
+    ):
+        super().__init__(daemon=True)
+        self.ch_x = ch_x
+        self.ch_y = ch_y
+        self.job_q = job_q
+        self.result_q = result_q
+        self.cca_file = cca_file
+        self.cca_writer = cca_writer
+        self.lock = lock
+        self.running = True
+
+    def run(self):
+        while self.running:
+            try:
+                window, t = self.job_q.get(timeout=0.1)
+            except queue.Empty:
+                continue
+
+            if len(window) < 2:
+                continue
+
+            try:
+                arr = np.array(window, dtype=np.float64)  # (n_samples, n_channels)
+                X = arr[:, self.ch_x]
+                Y = arr[:, self.ch_y]
+                correlations, A, B = compute_cca(X, Y)
+            except Exception as e:
+                logger.warning("[CCAThread] Exception: %s", e)
+                continue
+
+            with self.lock:
+                if self.cca_writer and self.cca_file:
+                    row = [f"{t:.6f}"] + [f"{c:.6f}" for c in correlations]
+                    self.cca_writer.writerow(row)
+                    self.cca_file.flush()
+
+            with contextlib.suppress(queue.Full):
+                self.result_q.put_nowait((correlations, A, B, t))
 
     def stop(self):
         self.running = False
