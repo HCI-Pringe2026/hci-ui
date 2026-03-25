@@ -8,6 +8,7 @@ from pylsl import StreamInlet, resolve_streams
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import QHBoxLayout, QMessageBox, QWidget
 
+from .cca import CCAController
 from .config import CHANNEL_NAMES, GUI_FPS
 from .correlation import CorrelationController
 from .entropy import EntropyController
@@ -48,6 +49,7 @@ class EEGViewer(QWidget):
         self.entropy = EntropyController(self)
         self.wavelet = WaveletController(self)
         self.rgb = RGBController(self, self.panel.rgb_bar)
+        self.cca = CCAController(self)
 
         layout = QHBoxLayout(self)
         layout.addWidget(self.panel)
@@ -82,6 +84,9 @@ class EEGViewer(QWidget):
         p.btn_start_wavelet.clicked.connect(self.start_wavelet)
         p.btn_stop_wavelet.clicked.connect(self.stop_wavelet)
 
+        p.btn_start_cca.clicked.connect(self.start_cca)
+        p.btn_stop_cca.clicked.connect(self.stop_cca)
+
         p.btn_rgb_start.clicked.connect(self.start_rgb)
         p.btn_rgb_stop.clicked.connect(self.stop_rgb)
 
@@ -95,6 +100,7 @@ class EEGViewer(QWidget):
         self._process_corr_results()
         self._process_entropy_results()
         self._process_wavelet_results()
+        self._process_cca_results()
 
     def _process_entropy_results(self):
         results = self.entropy.drain_results()
@@ -118,6 +124,9 @@ class EEGViewer(QWidget):
 
     def _process_wavelet_results(self):
         self.wavelet.update_plot()
+
+    def _process_cca_results(self):
+        self.cca.update_plot()
 
     # LSL
 
@@ -361,6 +370,32 @@ class EEGViewer(QWidget):
     def stop_rgb(self):
         self.rgb.stop()
 
+    # CCA
+
+    def start_cca(self):
+        if not self.inlet or not self.data_thread:
+            QMessageBox.warning(self, "LSL", "Not connected!")
+            return
+
+        p = self.panel
+        ch_x = [item.text() for item in p.cca_ch_x.selectedItems()]
+        ch_y = [item.text() for item in p.cca_ch_y.selectedItems()]
+
+        if not ch_x or not ch_y:
+            QMessageBox.warning(self, "CCA", "Select at least one channel in each group.")
+            return
+
+        self.cca.start(
+            data_thread=self.data_thread,
+            ch_x=ch_x,
+            ch_y=ch_y,
+            win=p.cca_win.value(),
+            step=p.cca_step.value(),
+        )
+
+    def stop_cca(self):
+        self.cca.stop(self.data_thread)
+
     # Close
 
     @override
@@ -368,6 +403,7 @@ class EEGViewer(QWidget):
         self.stop_correlation()
         self.stop_entropy()
         self.stop_wavelet()
+        self.stop_cca()
         self._stop_data_thread()
         self._stop_log()
         self.stop_rgb()

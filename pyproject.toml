@@ -38,11 +38,11 @@ tests = [
 
 [tool.black]
 line-length = 120
-target-version = ["py313"]
+target-version = ["py311"]
 
 [tool.ruff]
 line-length = 120
-target-version = "py313"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = [

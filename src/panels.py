@@ -45,6 +45,7 @@ class LeftPanel(QScrollArea):
         left.addWidget(self._build_corr_box())
         left.addWidget(self._build_entropy_box())
         left.addWidget(self._build_wavelet_box())
+        left.addWidget(self._build_cca_box())
         left.addWidget(self._build_rgb_box())
         left.addStretch()
 
@@ -184,6 +185,51 @@ class LeftPanel(QScrollArea):
 
         self.btn_offline = QPushButton("Offline correlations from log")
         cl.addWidget(self.btn_offline)
+
+        return box
+
+    def _build_cca_box(self):
+        box = QGroupBox("CCA – Canonical Correlation Analysis")
+        layout = QVBoxLayout(box)
+
+        # --- Group X ---
+        layout.addWidget(QLabel("Group X channels (comma-separated indices or names)"))
+        self.cca_ch_x = QListWidget()
+        self.cca_ch_x.addItems(CHANNEL_NAMES)
+        self.cca_ch_x.setSelectionMode(QListWidget.MultiSelection)
+        self.cca_ch_x.setMaximumHeight(80)
+        # Pre-select first two channels
+        self.cca_ch_x.item(0).setSelected(True)
+        self.cca_ch_x.item(1).setSelected(True)
+        layout.addWidget(self.cca_ch_x)
+
+        # --- Group Y ---
+        layout.addWidget(QLabel("Group Y channels"))
+        self.cca_ch_y = QListWidget()
+        self.cca_ch_y.addItems(CHANNEL_NAMES)
+        self.cca_ch_y.setSelectionMode(QListWidget.MultiSelection)
+        self.cca_ch_y.setMaximumHeight(80)
+        # Pre-select next two channels
+        self.cca_ch_y.item(2).setSelected(True)
+        self.cca_ch_y.item(3).setSelected(True)
+        layout.addWidget(self.cca_ch_y)
+
+        layout.addWidget(QLabel("Window (samples)"))
+        self.cca_win = QSpinBox()
+        self.cca_win.setRange(50, 5000)
+        self.cca_win.setValue(500)
+        layout.addWidget(self.cca_win)
+
+        layout.addWidget(QLabel("Step (samples)"))
+        self.cca_step = QSpinBox()
+        self.cca_step.setRange(1, 2000)
+        self.cca_step.setValue(50)
+        layout.addWidget(self.cca_step)
+
+        self.btn_start_cca = QPushButton("Start CCA")
+        self.btn_stop_cca = QPushButton("Stop CCA")
+        layout.addWidget(self.btn_start_cca)
+        layout.addWidget(self.btn_stop_cca)
 
         return box
 
